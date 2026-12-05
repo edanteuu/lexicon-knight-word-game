@@ -4,15 +4,19 @@
 // chamber-to-chamber flow from first word to quest complete.
 
 import { chamberAt, CHAMBER_COUNT } from './chambers.js';
+import { createOathState, judgeOathWord } from './oath-words.js';
+import { createEmberChainState, judgeEmberChain, leaveEmbers, chainLabel } from './ember-chain.js';
+import { createArmorShieldState, judgeArmorShields } from './armor-shields.js';
+import { createCounterattackState, registerStrike, scrambleTiles } from './guardian-counterattack.js';
 import { buildChamberGrid, refillConsumedTiles, makeSeededRandom, neighboursOf, tileKey, GRID_SIZE } from './grid-builder.js';
 import { canExtendPath, wordFromPath, judgeSpelledWord, pathTileKeys } from './path-spelling.js';
 import { createKnightState, walkKnightAlongPath, applyGuardianDamage, chamberOutcome } from './knight-movement.js';
 import { createScoreState, awardWordScore, starsForChamber, chamberClearBonus, questRank } from './scoring.js';
 import { drawBoard, tileAtPoint, tileOrigin, BOARD_PIXELS } from './board-renderer.js';
-import { hudMarkup, updateHud, updateWordTray, showVerdict, showEndScreen, hideEndScreen, chamberClearHtml, chamberFailedHtml } from './hud-panels.js';
+import { hudMarkup, updateHud, updateWordTray, showVerdict, showVerdictChips, showEndScreen, hideEndScreen, chamberClearHtml, chamberFailedHtml } from './hud-panels.js';
 import { playTilePress, playWordAccepted, playWordRejected, playChamberClear, playChamberFailed, setMuted, isMuted } from './audio-synth.js';
 import { readShotScene, stageShotScene } from './shot-scenes.js';
-import { WORDS_BY_LENGTH } from './wordlist.js';
+import { WORDS_BY_LENGTH, wordContainsLetter } from './wordlist.js';
 
 const state = {
   chamberIndex: 0,
@@ -23,6 +27,10 @@ const state = {
   knight: createKnightState({ row: GRID_SIZE - 1, col: 0 }),
   guardianHealth: 0,
   movesLeft: 0,
+  oaths: createOathState(chamberAt(0)),
+  armor: createArmorShieldState(chamberAt(0)),
+  chain: createEmberChainState(),
+  counter: createCounterattackState(),
   path: [],
   score: createScoreState(),
   chambersCleared: 0,
@@ -71,7 +79,7 @@ function findAnyWordPath() {
     const path = findWordPath(word);
     if (path) return { word, path };
   }
-  for (const length of [6, 5, 4, 3]) {
+  for (const length of [5, 4, 3, 6, 7, 8]) {
     for (const word of WORDS_BY_LENGTH[length] || []) {
       const path = findWordPath(word);
       if (path) return { word, path };
@@ -90,6 +98,7 @@ function render() {
     chamberIndex: state.chamberIndex,
     hurtFlash: state.hurtFlash,
     popups: state.popups,
+    chain: state.chain,
   });
   if (state.hurtFlash > 0) state.hurtFlash -= 1;
   for (const popup of state.popups) popup.age += 1;
@@ -123,10 +132,14 @@ function startChamber(index, seed) {
   state.cursor = { ...built.start };
   state.guardianHealth = state.chamber.health;
   state.movesLeft = state.chamber.moves;
+  state.oaths = createOathState(state.chamber);
+  state.armor = createArmorShieldState(state.chamber);
+  state.chain = createEmberChainState();
+  state.counter = createCounterattackState();
   state.path = [];
   state.playing = true;
   hideEndScreen();
-  setVerdict(`Chamber ${index + 1}: ${state.chamber.name}. The ${state.chamber.guardian} fears ★ ${state.chamber.weakness}. Reach the GATE or strike it down in ${state.movesLeft} moves.`, 'info');
+  setVerdict(`<strong>Chamber ${index + 1}: ${state.chamber.name}.</strong> The ${state.chamber.guardian} is ★ WEAK TO ${state.chamber.weakness} and wears 🛡 shields ${state.armor.shields.map((sh) => sh.letter).join(' · ')}. Spell a word, walk it to the GATE or strike the Guardian down in ${state.movesLeft} moves — then chain through the embers it leaves.`, 'info');
   refreshHud();
 }
 
@@ -175,31 +188,130 @@ function strikeCurrentPath() {
     return;
   }
   const path = [...state.path];
-  const { points, comboBonus } = awardWordScore(state.score, judged, word);
+  const oath = judgeOathWord(state.oaths, word);
+  const chainResult = judgeEmberChain(state.chain, path);
+  const chainedDamage = Math.round(judged.damage * chainResult.multiplier);
+  const shield = judgeArmorShields(state.armor, word);
+  const totalDamage = chainedDamage + oath.bonusDamage + shield.bonusDamage;
+  const judgedWithBonuses = { ...judged, damage: totalDamage };
+  const { points, comboBonus } = awardWordScore(state.score, judgedWithBonuses, word);
+  if (oath.newlyKept) state.score.oathsKept += 1;
+  if (judged.tier && judged.tier.name === 'QUEST STRIKE') state.score.questStrikes += 1;
+  if (chainResult.chained) {
+    state.score.chainedWords += 1;
+    state.score.bestChainLevel = Math.max(state.score.bestChainLevel, state.chain.chainLevel);
+  }
+  if (shield.crackedLetter) state.score.shieldsCracked += 1;
+  if (shield.exposedNow) state.score.guardiansExposed += 1;
   walkKnightAlongPath(state.knight, path);
-  state.guardianHealth = applyGuardianDamage(state.guardianHealth, judged.damage);
+  state.guardianHealth = applyGuardianDamage(state.guardianHealth, totalDamage);
   state.movesLeft -= 1;
+  state.movesLeft += oath.movesRefunded;
   state.hurtFlash = 18;
   playWordAccepted(judged.weaknessHit);
-  addPopup(`+${points}${judged.weaknessHit ? ' ★' : ''}`, judged.weaknessHit ? '#ffd76a' : '#eafff1');
+  addPopup(`−${totalDamage}${judged.weaknessHit ? ' ★' : ''}${chainResult.chained ? ` 🔥${chainResult.label}` : ''}`, judged.weaknessHit ? '#ffd76a' : '#eafff1');
   const comboNote = comboBonus ? ` Combo +${comboBonus}.` : '';
-  setVerdict(`${judged.verdict}${comboNote} Guardian health ${state.guardianHealth}. Moves left ${state.movesLeft}.`, judged.weaknessHit ? 'great' : 'good');
+  const counter = registerStrike(state.counter, judged.weaknessHit);
+  let counterNote = '';
   const random = makeSeededRandom(state.seed * 31 + state.score.wordsSpelled * 7 + state.movesLeft);
   refillConsumedTiles(state.grid, pathTileKeys(path), random, state.chamber.weakness);
+  leaveEmbers(state.chain, path);
   state.path = [];
-  const outcome = chamberOutcome({ knight: state.knight, gate: state.gate, guardianHealth: state.guardianHealth, movesLeft: state.movesLeft });
+  let outcome = chamberOutcome({ knight: state.knight, gate: state.gate, guardianHealth: state.guardianHealth, movesLeft: state.movesLeft });
+  if (counter.counterattacksNow && outcome === 'playing') {
+    state.score.counterattacksSurvived += 1;
+    const protectedKeys = new Set([
+      tileKey(state.knight.row, state.knight.col),
+      tileKey(state.gate.row, state.gate.col),
+      tileKey(state.start.row, state.start.col),
+    ]);
+    const scrambled = scrambleTiles(state.grid, random, state.chamber.weakness, protectedKeys);
+    counterNote = ` <strong>⚠ The ${state.chamber.guardian} strikes back — ${scrambled.length} tiles scrambled!</strong>`;
+    addPopup('⚠ STRIKES BACK', '#ff9d7a');
+    state.hurtFlash = 18;
+  }
+  const chips = [
+    { icon: judged.tier ? judged.tier.icon : '⚔', label: `${judged.tier ? judged.tier.name : 'STRIKE'} −${totalDamage}`, kind: 'damage' },
+    { icon: '👣', label: `walks ${judged.steps}`, kind: 'steps' },
+  ];
+  if (judged.weaknessHit) chips.push({ icon: '★', label: `weakness ${state.chamber.weakness} ×2`, kind: 'weakness' });
+  if (chainResult.chained) chips.push({ icon: '🔥', label: `CHAIN ${chainResult.label}`, kind: 'chain' });
+  if (shield.crackedLetter) chips.push({ icon: '🛡', label: shield.exposedNow ? `EXPOSED! +${shield.bonusDamage}` : `shield ${shield.crackedLetter} cracked +${shield.bonusDamage}`, kind: 'shield' });
+  if (oath.newlyKept) chips.push({ icon: '✓', label: `OATH +${oath.bonusDamage}, +${oath.movesRefunded} move`, kind: 'oath' });
+  if (counter.counterattacksNow && outcome === 'playing') chips.push({ icon: '⚠', label: 'STRIKES BACK — 3 tiles scrambled', kind: 'counter' });
+  const sentence = `<strong>${word}</strong> — Guardian health ${state.guardianHealth}. Moves left ${state.movesLeft}.${comboNote}${chainResult.chained ? ' The fire holds: chain again!' : ' The struck tiles glow — walk your next word through them.'}${counterNote}`;
+  showVerdictChips(chips, sentence, counter.counterattacksNow && outcome === 'playing' ? 'bad' : (judged.weaknessHit || chainResult.chained ? 'great' : 'good'));
+  outcome = chamberOutcome({ knight: state.knight, gate: state.gate, guardianHealth: state.guardianHealth, movesLeft: state.movesLeft });
   refreshHud();
   if (outcome !== 'playing') finishChamber(outcome);
 }
 
-function forceChamberClearForShot() {
-  const found = findAnyWordPath();
-  if (found) {
-    traceWordPath(found.path);
-    strikeCurrentPath();
+function findChainedWordPath() {
+  // A findable word whose path walks through at least one glowing
+  // ember tile — used to stage the ember chain honestly in
+  // screenshots and to prove the chain is reachable in tests.
+  if (!state.chain.embers.size) return null;
+  const touchesEmber = (path) => path.some((t) => state.chain.embers.has(t.row * GRID_SIZE + t.col));
+  for (const word of state.chamber.themeWords) {
+    const path = findWordPath(word);
+    if (path && touchesEmber(path)) return { word, path };
   }
+  for (const length of [6, 5, 4, 7, 3, 8]) {
+    for (const word of WORDS_BY_LENGTH[length] || []) {
+      const path = findWordPath(word);
+      if (path && touchesEmber(path)) return { word, path };
+    }
+  }
+  return null;
+}
+
+function findBestChainedWordPath() {
+  // The hardest-hitting findable word through the embers, theme
+  // words preferred — used to stage screenshots with a word worth
+  // reading, never a three-letter scrap.
+  if (!state.chain.embers.size) return null;
+  const touchesEmber = (path) => path.some((t) => state.chain.embers.has(t.row * GRID_SIZE + t.col));
+  let best = null;
+  const consider = (word, themeBonus) => {
+    const path = findWordPath(word);
+    if (!path || !touchesEmber(path)) return;
+    const judged = judgeSpelledWord(word, state.chamber);
+    const score = judged.damage + themeBonus + word.length * 3;
+    if (!best || score > best.score) best = { word, path, score };
+  };
+  for (const word of state.chamber.themeWords) consider(word, 40);
+  for (const length of [7, 6, 5, 4]) {
+    let checked = 0;
+    for (const word of WORDS_BY_LENGTH[length] || []) {
+      consider(word, 0);
+      checked += 1;
+      // Bounded scan: a strong chained word found early ends the
+      // search, so staging stays fast on every board.
+      if (checked >= 350 || (best && best.score >= 130)) break;
+    }
+    if (best && best.word.length >= 5) break;
+  }
+  if (!best) return findChainedWordPath();
+  return { word: best.word, path: best.path };
+}
+
+function findPlainWordPath() {
+  // A findable word with no weakness letter and no oath — used to
+  // stage the Guardian counterattack honestly in screenshots.
+  for (const length of [4, 5, 3, 6]) {
+    for (const word of WORDS_BY_LENGTH[length] || []) {
+      if (wordContainsLetter(word, state.chamber.weakness)) continue;
+      if (state.oaths.words.includes(word)) continue;
+      const path = findWordPath(word);
+      if (path) return { word, path };
+    }
+  }
+  return null;
+}
+
+function forceChamberClearForShot() {
   state.guardianHealth = 0;
-  state.movesLeft = Math.max(2, state.movesLeft);
+  state.movesLeft = Math.max(state.movesLeft, Math.ceil(state.chamber.moves * 0.5));
   finishChamber('guardian');
 }
 
@@ -272,15 +384,24 @@ function clearPopups() {
   state.popups = [];
 }
 
+function clearHurtFlash() {
+  state.hurtFlash = 0;
+}
+
 const game = {
+  state,
   startChamber,
   traceWordPath,
   strikeCurrentPath,
   findWordPath,
   findAnyWordPath,
+  findPlainWordPath,
+  findChainedWordPath,
+  findBestChainedWordPath,
   setVerdict,
   addPopup,
   clearPopups,
+  clearHurtFlash,
   forceChamberClearForShot,
 };
 
