@@ -3,7 +3,7 @@
 // chamber falls. The end-of-round screen reads its numbers from here.
 
 export function createScoreState() {
-  return { total: 0, combo: 0, bestWord: '', bestWordDamage: 0, wordsSpelled: 0, weaknessStrikes: 0 };
+  return { total: 0, combo: 0, bestWord: '', bestWordDamage: 0, wordsSpelled: 0, weaknessStrikes: 0, oathsKept: 0, questStrikes: 0, counterattacksSurvived: 0, chainedWords: 0, bestChainLevel: 0, shieldsCracked: 0, guardiansExposed: 0 };
 }
 
 export function awardWordScore(score, judged, word) {
@@ -38,9 +38,10 @@ export function chamberClearBonus(outcome, movesLeft) {
 }
 
 export function questRank(totalScore, chambersCleared) {
-  if (chambersCleared >= 12 && totalScore >= 4000) return 'Lexicon Legend';
-  if (chambersCleared >= 12) return 'Word Knight';
-  if (chambersCleared >= 8) return 'Chamber Champion';
-  if (chambersCleared >= 4) return 'Path Speller';
+  if (chambersCleared >= 24 && totalScore >= 9000) return 'Lexicon Legend';
+  if (chambersCleared >= 24) return 'Word Knight';
+  if (chambersCleared >= 18) return 'Chamber Champion';
+  if (chambersCleared >= 12) return 'Ember Walker';
+  if (chambersCleared >= 6) return 'Path Speller';
   return 'Apprentice Scribe';
 }
