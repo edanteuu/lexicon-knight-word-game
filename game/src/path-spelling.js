@@ -3,6 +3,7 @@
 // adjacency, no tile reuse, minimum length — and turns a finished path
 // into a judged word with a plain-words verdict the HUD can show.
 
+import { tierForWord, tierDamage, tierHeadline } from './verdict-tiers.js';
 import { isKnownWord, scoreWordLetters, wordContainsLetter } from './wordlist.js';
 import { tileKey } from './grid-builder.js';
 
@@ -34,12 +35,14 @@ export function judgeSpelledWord(word, chamber) {
   const base = scoreWordLetters(upper);
   const weaknessHit = wordContainsLetter(upper, chamber.weakness);
   const lengthBonus = Math.max(0, upper.length - 3) * 4;
-  const damage = (base + lengthBonus) * (weaknessHit ? 2 : 1);
+  const tier = tierForWord(upper);
+  const damage = tierDamage(base + lengthBonus, tier) * (weaknessHit ? 2 : 1);
   const symbol = weaknessHit ? '★' : '✓';
+  const headline = tierHeadline(tier, upper, damage, weaknessHit);
   const verdict = weaknessHit
-    ? `★ ${upper} +${damage} — weakness letter ${chamber.weakness} strikes twice as hard!`
-    : `✓ ${upper} +${damage} — the knight advances ${upper.length} steps.`;
-  return { accepted: true, symbol, verdict, damage, weaknessHit, steps: upper.length };
+    ? `${headline} — weakness letter ${chamber.weakness} hits ×2! The knight walks ${upper.length} steps.`
+    : `${headline} — the knight walks ${upper.length} steps.`;
+  return { accepted: true, symbol, verdict, headline, damage, weaknessHit, tier, steps: upper.length };
 }
 
 export function pathTileKeys(path) {
