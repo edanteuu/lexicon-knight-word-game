@@ -5,6 +5,7 @@
 // image files.
 
 import { GRID_SIZE } from './grid-builder.js';
+import { isEmberTile, chainMultiplier, chainLabel } from './ember-chain.js';
 
 export const TILE = 104;
 export const GAP = 10;
@@ -41,6 +42,7 @@ function drawBackdrop(ctx, accent) {
 function drawTile(ctx, x, y, letter, state, accent) {
   const grad = ctx.createLinearGradient(x, y, x, y + TILE);
   if (state === 'path') { grad.addColorStop(0, '#ffe9a8'); grad.addColorStop(1, '#f5b942'); }
+  else if (state === 'ember') { grad.addColorStop(0, '#ffd9a0'); grad.addColorStop(0.55, '#ff9d5c'); grad.addColorStop(1, '#e05d2a'); }
   else if (state === 'weakness') { grad.addColorStop(0, '#ffe3c2'); grad.addColorStop(1, '#e8a04c'); }
   else { grad.addColorStop(0, '#f7ecd2'); grad.addColorStop(1, '#d9c39a'); }
   ctx.shadowColor = 'rgba(0,0,0,0.45)';
@@ -51,8 +53,8 @@ function drawTile(ctx, x, y, letter, state, accent) {
   ctx.fill();
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
-  ctx.lineWidth = state === 'path' ? 5 : 2;
-  ctx.strokeStyle = state === 'path' ? '#fff3c4' : 'rgba(90,60,20,0.55)';
+  ctx.lineWidth = state === 'path' ? 5 : (state === 'ember' ? 4 : 2);
+  ctx.strokeStyle = state === 'path' ? '#fff3c4' : (state === 'ember' ? '#ffb36a' : 'rgba(90,60,20,0.55)');
   ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
   roundedRect(ctx, x + 6, y + 5, TILE - 12, 26, 10);
@@ -63,9 +65,14 @@ function drawTile(ctx, x, y, letter, state, accent) {
   ctx.textBaseline = 'middle';
   ctx.fillText(letter, x + TILE / 2, y + TILE / 2 + 4);
   if (state === 'weakness') {
-    ctx.fillStyle = accent;
-    ctx.font = '700 20px Georgia, serif';
-    ctx.fillText('★', x + TILE - 16, y + 18);
+    ctx.fillStyle = '#b3540a';
+    ctx.font = '700 26px Georgia, serif';
+    ctx.fillText('★', x + TILE - 19, y + 22);
+  }
+  if (state === 'ember') {
+    ctx.fillStyle = '#fff3c4';
+    ctx.font = '700 24px Georgia, serif';
+    ctx.fillText('🔥', x + TILE - 20, y + 23);
   }
 }
 
@@ -89,16 +96,16 @@ function drawGate(ctx, x, y) {
   ctx.closePath();
   ctx.fill();
   ctx.fillStyle = '#eafff1';
-  ctx.font = '700 17px Georgia, serif';
+  ctx.font = '700 21px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText('GATE', 0, 16);
+  ctx.fillText('GATE', 0, 18);
   ctx.restore();
 }
 
 function drawKnight(ctx, x, y, facing) {
   ctx.save();
   ctx.translate(x + TILE / 2, y + TILE / 2);
-  ctx.scale(facing, 1);
+  ctx.scale(facing * 1.62, 1.62);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
   ctx.ellipse(0, 34, 26, 8, 0, 0, Math.PI * 2);
@@ -133,12 +140,21 @@ function drawKnight(ctx, x, y, facing) {
   ctx.restore();
 }
 
-function drawGuardianSilhouette(ctx, chamberIndex, accent, hurtFlash) {
-  const cx = 64;
-  const cy = 64;
+function drawGuardianSilhouette(ctx, chamberIndex, accent, hurtFlash, weakness) {
+  // Medallion centred on the junction of the first four tiles, so the
+  // Guardian looms over the board without hiding any tile's letter.
+  const cx = GAP + TILE + GAP / 2;
+  const cy = GAP + TILE + GAP / 2;
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(0.72, 0.72);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+  ctx.fillStyle = '#241640';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = accent;
+  ctx.stroke();
+  ctx.translate(cx, cy - 6);
+  ctx.scale(0.92, 0.92);
   ctx.globalAlpha = hurtFlash > 0 ? 1 : 0.92;
   ctx.fillStyle = hurtFlash > 0 ? '#ff8a7a' : '#1a1030';
   const kind = chamberIndex % 4;
@@ -164,6 +180,52 @@ function drawGuardianSilhouette(ctx, chamberIndex, accent, hurtFlash) {
   ctx.arc(11, -4, 4.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+  ctx.save();
+  ctx.fillStyle = accent;
+  ctx.font = '700 19px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`★${weakness}`, cx, cy + 42);
+  ctx.restore();
+}
+
+function drawKnightTrail(ctx, knight) {
+  // Fading footprints where the knight has already walked, so the
+  // board itself shows that spelled words move him.
+  const trail = knight.trail || [];
+  trail.forEach((tile, i) => {
+    const { x, y } = tileOrigin(tile.row, tile.col);
+    const fade = 0.16 + 0.5 * ((i + 1) / Math.max(1, trail.length));
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = '#8fd0ff';
+    ctx.beginPath();
+    ctx.arc(x + TILE / 2 - 14, y + TILE - 18, 6, 0, Math.PI * 2);
+    ctx.arc(x + TILE / 2 + 14, y + TILE - 10, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+}
+
+function drawPathArrowhead(ctx, path) {
+  if (path.length < 2) return;
+  const prev = tileOrigin(path[path.length - 2].row, path[path.length - 2].col);
+  const last = tileOrigin(path[path.length - 1].row, path[path.length - 1].col);
+  const x1 = prev.x + TILE / 2;
+  const y1 = prev.y + TILE / 2;
+  const x2 = last.x + TILE / 2;
+  const y2 = last.y + TILE / 2;
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  ctx.save();
+  ctx.translate(x2, y2);
+  ctx.rotate(angle);
+  ctx.fillStyle = '#fff3c4';
+  ctx.beginPath();
+  ctx.moveTo(26, 0);
+  ctx.lineTo(-6, -15);
+  ctx.lineTo(-6, 15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 export function tileOrigin(row, col) {
@@ -179,22 +241,44 @@ export function tileAtPoint(px, py) {
   return { row, col };
 }
 
+function drawChainBadge(ctx, chain) {
+  if (!chain || chain.chainLevel <= 0) return;
+  const label = `🔥 CHAIN ${chainLabel(chain)}`;
+  ctx.save();
+  ctx.font = '700 27px Georgia, serif';
+  const w = ctx.measureText(label).width + 34;
+  const x = BOARD_PIXELS - w - 14;
+  const y = 14;
+  ctx.fillStyle = 'rgba(61,23,10,0.92)';
+  roundedRect(ctx, x, y, w, 46, 23);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#ffb36a';
+  ctx.stroke();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + w / 2, y + 24);
+  ctx.restore();
+}
+
 export function drawBoard(ctx, view) {
-  const { grid, path, knight, gate, chamber, chamberIndex, hurtFlash, popups } = view;
+  const { grid, path, knight, gate, chamber, chamberIndex, hurtFlash, popups, chain } = view;
   drawBackdrop(ctx, chamber.accent);
   const pathKeys = new Set(path.map((t) => t.row * GRID_SIZE + t.col));
   for (let r = 0; r < GRID_SIZE; r += 1) {
     for (let c = 0; c < GRID_SIZE; c += 1) {
       const { x, y } = tileOrigin(r, c);
       const letter = grid[r][c];
-      const state = pathKeys.has(r * GRID_SIZE + c) ? 'path' : (letter === chamber.weakness ? 'weakness' : 'idle');
+      const state = pathKeys.has(r * GRID_SIZE + c) ? 'path' : (chain && isEmberTile(chain, r, c) ? 'ember' : (letter === chamber.weakness ? 'weakness' : 'idle'));
       drawTile(ctx, x, y, letter, state, chamber.accent);
       if (r === gate.row && c === gate.col) drawGate(ctx, x, y);
     }
   }
+  drawKnightTrail(ctx, knight);
   if (path.length > 1) {
     ctx.strokeStyle = 'rgba(255,243,196,0.95)';
-    ctx.lineWidth = 9;
+    ctx.lineWidth = 11;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -205,17 +289,24 @@ export function drawBoard(ctx, view) {
       if (i === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
     });
     ctx.stroke();
+    drawPathArrowhead(ctx, path);
     path.forEach((tile, i) => {
       const { x, y } = tileOrigin(tile.row, tile.col);
       ctx.fillStyle = '#5b3410';
-      ctx.font = '700 19px Georgia, serif';
+      ctx.beginPath();
+      ctx.arc(x + 20, y + 20, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff3c4';
+      ctx.font = '700 18px Georgia, serif';
       ctx.textAlign = 'center';
-      ctx.fillText(String(i + 1), x + 18, y + 24);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), x + 20, y + 21);
     });
   }
   const knightOrigin = tileOrigin(knight.row, knight.col);
   drawKnight(ctx, knightOrigin.x, knightOrigin.y, knight.facing);
-  drawGuardianSilhouette(ctx, chamberIndex, chamber.accent, hurtFlash);
+  drawGuardianSilhouette(ctx, chamberIndex, chamber.accent, hurtFlash, chamber.weakness);
+  drawChainBadge(ctx, chain);
   for (const popup of popups || []) {
     ctx.fillStyle = popup.color;
     ctx.font = '700 30px Georgia, serif';
