@@ -9,9 +9,21 @@ from static files. No network, no downloads, no build step.
 
 **Spell a word. Your knight walks it — and leaves embers. 24 chambers
 in 4 acts · 24 Guardians with letter weaknesses and armor shields ·
-5,977-word lexicon · ember chains (🔥 up to ×3) · oath words ·
+246,614-word lexicon · ember chains (🔥 up to ×3) · oath words ·
 guardian counterattacks · verdict tiers (STEP → ♛ QUEST STRIKE) ·
 star ratings · quest ranks**
+
+The dictionary holds 246,614 English words of 3 to 15 letters, so a
+real word you can trace is a word the knight can speak — from AAH to
+15-letter QUEST STRIKEs. Word data is derived from SCOWL (Spell
+Checker Oriented Word Lists), final lists up to level 80 (english,
+american and british spellings), unioned with the quest's theme
+words. SCOWL's collective work is Copyright 2000-2020 by Kevin
+Atkinson; permission to use, copy, modify, distribute and sell the
+word lists and the output created from them for any purpose is
+granted without fee, provided the copyright notice appears in all
+copies and supporting documentation (carried in
+`game/src/lexicon-words.js`).
 
 You are the Lexicon Knight. Each chamber is a 6×6 grid of letter tiles
 guarded by a Guardian who fears one letter and wears three letter
