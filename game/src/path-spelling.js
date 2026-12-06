@@ -4,8 +4,8 @@
 // into a judged word with a plain-words verdict the HUD can show.
 
 import { tierForWord, tierDamage, tierHeadline } from './verdict-tiers.js';
-import { isKnownWord, scoreWordLetters, wordContainsLetter } from './wordlist.js';
 import { tileKey } from './grid-builder.js';
+import { isKnownWord, scoreWordLetters, wordContainsLetter } from './wordlist.js';
 
 export const MIN_WORD_LENGTH = 3;
 
