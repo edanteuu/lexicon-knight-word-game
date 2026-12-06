@@ -9,14 +9,14 @@ import { createEmberChainState, judgeEmberChain, leaveEmbers, chainLabel } from 
 import { createArmorShieldState, judgeArmorShields } from './armor-shields.js';
 import { createCounterattackState, registerStrike, scrambleTiles } from './guardian-counterattack.js';
 import { buildChamberGrid, refillConsumedTiles, makeSeededRandom, neighboursOf, tileKey, GRID_SIZE } from './grid-builder.js';
-import { canExtendPath, wordFromPath, judgeSpelledWord, pathTileKeys } from './path-spelling.js';
 import { createKnightState, walkKnightAlongPath, applyGuardianDamage, chamberOutcome } from './knight-movement.js';
 import { createScoreState, awardWordScore, starsForChamber, chamberClearBonus, questRank } from './scoring.js';
 import { drawBoard, tileAtPoint, tileOrigin, BOARD_PIXELS } from './board-renderer.js';
-import { hudMarkup, updateHud, updateWordTray, showVerdict, showVerdictChips, showEndScreen, hideEndScreen, chamberClearHtml, chamberFailedHtml } from './hud-panels.js';
 import { playTilePress, playWordAccepted, playWordRejected, playChamberClear, playChamberFailed, setMuted, isMuted } from './audio-synth.js';
 import { readShotScene, stageShotScene } from './shot-scenes.js';
-import { WORDS_BY_LENGTH, wordContainsLetter } from './wordlist.js';
+import { hudMarkup, updateHud, updateWordTray, showVerdict, showVerdictChips, showEndScreen, hideEndScreen, chamberClearHtml, chamberFailedHtml } from './hud-panels.js';
+import { canExtendPath, wordFromPath, judgeSpelledWord, pathTileKeys } from './path-spelling.js';
+import { WORDS_BY_LENGTH, LEXICON_SIZE, wordContainsLetter } from './wordlist.js';
 
 const state = {
   chamberIndex: 0,
@@ -74,18 +74,36 @@ function findWordPath(word) {
   return null;
 }
 
+function sampledWords(length, cap) {
+  // A stride sample across the whole alphabet for one word length,
+  // so bounded searches judge strong words from every letter, not
+  // only the A-words at the head of an alphabetical dictionary.
+  const list = WORDS_BY_LENGTH[length] || [];
+  if (list.length <= cap) return list;
+  const stride = Math.floor(list.length / cap);
+  const sample = [];
+  for (let i = 0; i < list.length; i += stride) sample.push(list[i]);
+  return sample;
+}
+
 function findAnyWordPath() {
+  // The hint: a theme word when one is walkable, else the hardest
+  // hitting word a bounded dictionary sample finds on this board.
   for (const word of state.chamber.themeWords) {
     const path = findWordPath(word);
     if (path) return { word, path };
   }
-  for (const length of [5, 4, 3, 6, 7, 8]) {
-    for (const word of WORDS_BY_LENGTH[length] || []) {
+  let best = null;
+  for (const length of [6, 5, 4, 3, 7, 8, 9, 10]) {
+    for (const word of sampledWords(length, 400)) {
       const path = findWordPath(word);
-      if (path) return { word, path };
+      if (!path) continue;
+      const damage = judgeSpelledWord(word, state.chamber).damage;
+      if (!best || damage > best.damage) best = { word, path, damage };
     }
+    if (best && best.damage >= 40) break;
   }
-  return null;
+  return best ? { word: best.word, path: best.path } : null;
 }
 
 function render() {
@@ -256,7 +274,7 @@ function findChainedWordPath() {
     const path = findWordPath(word);
     if (path && touchesEmber(path)) return { word, path };
   }
-  for (const length of [6, 5, 4, 7, 3, 8]) {
+  for (const length of [6, 5, 4, 7, 3, 8, 9, 10]) {
     for (const word of WORDS_BY_LENGTH[length] || []) {
       const path = findWordPath(word);
       if (path && touchesEmber(path)) return { word, path };
@@ -276,18 +294,20 @@ function findBestChainedWordPath() {
     const path = findWordPath(word);
     if (!path || !touchesEmber(path)) return;
     const judged = judgeSpelledWord(word, state.chamber);
-    const score = judged.damage + themeBonus + word.length * 3;
+    // Readability tie-break: distinct letters and varied vowels
+    // read cleanly in the tray at a glance (AFIRE over HIREE).
+    const distinctLetters = new Set(word).size === word.length ? 5 : 0;
+    const distinctVowels = new Set([...word].filter((ch) => 'AEIOU'.includes(ch))).size * 3;
+    const score = judged.damage + themeBonus + word.length * 3 + distinctLetters + distinctVowels;
     if (!best || score > best.score) best = { word, path, score };
   };
-  for (const word of state.chamber.themeWords) consider(word, 40);
-  for (const length of [7, 6, 5, 4]) {
-    let checked = 0;
-    for (const word of WORDS_BY_LENGTH[length] || []) {
+  for (const word of state.chamber.themeWords) consider(word, 120);
+  for (const length of [6, 5, 4, 7]) {
+    for (const word of sampledWords(length, 350)) {
       consider(word, 0);
-      checked += 1;
-      // Bounded scan: a strong chained word found early ends the
+      // Bounded sample: a strong chained word found early ends the
       // search, so staging stays fast on every board.
-      if (checked >= 350 || (best && best.score >= 130)) break;
+      if (best && best.score >= 130) break;
     }
     if (best && best.word.length >= 5) break;
   }
@@ -406,7 +426,7 @@ const game = {
 };
 
 function boot() {
-  document.getElementById('app').innerHTML = hudMarkup();
+  document.getElementById('app').innerHTML = hudMarkup(LEXICON_SIZE);
   canvas = document.getElementById('board');
   canvas.width = BOARD_PIXELS;
   canvas.height = BOARD_PIXELS;
