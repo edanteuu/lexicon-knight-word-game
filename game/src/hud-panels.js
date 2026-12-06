@@ -9,14 +9,13 @@
 // shape and a symbol plus plain words.
 
 import { actNameForChamber, CHAMBER_COUNT } from './chambers.js';
-import { LEXICON_SIZE } from './wordlist.js';
 import { oathChipsHtml, oathsKeptCount } from './oath-words.js';
 import { counterattackPipsHtml } from './guardian-counterattack.js';
 import { armorShieldsHtml } from './armor-shields.js';
 import { emberChainPillHtml } from './ember-chain.js';
 import { questMapHtml } from './quest-map.js';
 
-export function hudMarkup() {
+export function hudMarkup(lexiconSize) {
   return `
   <header class="masthead">
     <h1>LEXICON KNIGHT</h1>
@@ -58,7 +57,7 @@ export function hudMarkup() {
         <p><strong>Longer hits harder:</strong> 3 letters = STEP · 4 = STRIDE ×1.25 · 5 = CHARGE ×1.5 · 6+ = ♛ QUEST STRIKE ×2.</p>
         <p><strong>Controls:</strong> drag / click tiles · Enter = strike · Backspace = undo · H = hint · R = restart · M = mute · arrows + Space play by keyboard.</p>
         <p class="judge-line">For the quest judge: trace EMBER in Chamber 1, strike it, then walk FLAME through the glowing embers and watch the 🔥 chain multiply the hit.</p>
-        <p class="lexicon-line">${LEXICON_SIZE.toLocaleString('en-US')} words in the lexicon · ${CHAMBER_COUNT} chambers · ${CHAMBER_COUNT} guardians · 4 acts · ember chains · armor shields · oath words · guardian counterattacks</p>
+        <p class="lexicon-line">${lexiconSize.toLocaleString('en-US')} words in the lexicon · ${CHAMBER_COUNT} chambers · ${CHAMBER_COUNT} guardians · 4 acts · ember chains · armor shields · oath words · guardian counterattacks</p>
       </div>
       <div class="endscreen" id="endscreen" hidden></div>
     </aside>
