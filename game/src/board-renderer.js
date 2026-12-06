@@ -104,8 +104,11 @@ function drawGate(ctx, x, y) {
 
 function drawKnight(ctx, x, y, facing) {
   ctx.save();
-  ctx.translate(x + TILE / 2, y + TILE / 2);
-  ctx.scale(facing * 1.62, 1.62);
+  // Keep the whole knight (sword included) inside the board even
+  // on edge tiles.
+  const cx = Math.max(40, Math.min(BOARD_PIXELS - 40, x + TILE / 2));
+  ctx.translate(cx, y + TILE / 2);
+  ctx.scale(facing * 1.85, 1.85);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
   ctx.ellipse(0, 34, 26, 8, 0, 0, Math.PI * 2);
@@ -147,14 +150,14 @@ function drawGuardianSilhouette(ctx, chamberIndex, accent, hurtFlash, weakness) 
   const cy = GAP + TILE + GAP / 2;
   ctx.save();
   ctx.beginPath();
-  ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 50, 0, Math.PI * 2);
   ctx.fillStyle = '#241640';
   ctx.fill();
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 5;
   ctx.strokeStyle = accent;
   ctx.stroke();
   ctx.translate(cx, cy - 6);
-  ctx.scale(0.92, 0.92);
+  ctx.scale(0.8, 0.8);
   ctx.globalAlpha = hurtFlash > 0 ? 1 : 0.92;
   ctx.fillStyle = hurtFlash > 0 ? '#ff8a7a' : '#1a1030';
   const kind = chamberIndex % 4;
@@ -182,10 +185,10 @@ function drawGuardianSilhouette(ctx, chamberIndex, accent, hurtFlash, weakness) 
   ctx.restore();
   ctx.save();
   ctx.fillStyle = accent;
-  ctx.font = '700 19px Georgia, serif';
+  ctx.font = '700 22px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`★${weakness}`, cx, cy + 42);
+  ctx.fillText(`★${weakness}`, cx, cy + 36);
   ctx.restore();
 }
 
@@ -242,15 +245,17 @@ export function tileAtPoint(px, py) {
 }
 
 function drawChainBadge(ctx, chain) {
+  // Compact badge in the board's top-right corner; the GATE arch is
+  // redrawn over it afterwards so the exit stays readable.
   if (!chain || chain.chainLevel <= 0) return;
   const label = `🔥 CHAIN ${chainLabel(chain)}`;
   ctx.save();
-  ctx.font = '700 27px Georgia, serif';
-  const w = ctx.measureText(label).width + 34;
-  const x = BOARD_PIXELS - w - 14;
-  const y = 14;
-  ctx.fillStyle = 'rgba(61,23,10,0.92)';
-  roundedRect(ctx, x, y, w, 46, 23);
+  ctx.font = '700 22px Georgia, serif';
+  const w = ctx.measureText(label).width + 26;
+  const x = BOARD_PIXELS - w - 10;
+  const y = 10;
+  ctx.fillStyle = 'rgba(61,23,10,0.9)';
+  roundedRect(ctx, x, y, w, 38, 19);
   ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = '#ffb36a';
@@ -258,7 +263,7 @@ function drawChainBadge(ctx, chain) {
   ctx.fillStyle = '#ffe9a8';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, x + w / 2, y + 24);
+  ctx.fillText(label, x + w / 2, y + 20);
   ctx.restore();
 }
 
@@ -303,10 +308,12 @@ export function drawBoard(ctx, view) {
       ctx.fillText(String(i + 1), x + 20, y + 21);
     });
   }
+  drawGuardianSilhouette(ctx, chamberIndex, chamber.accent, hurtFlash, chamber.weakness);
   const knightOrigin = tileOrigin(knight.row, knight.col);
   drawKnight(ctx, knightOrigin.x, knightOrigin.y, knight.facing);
-  drawGuardianSilhouette(ctx, chamberIndex, chamber.accent, hurtFlash, chamber.weakness);
   drawChainBadge(ctx, chain);
+  const gateOrigin = tileOrigin(gate.row, gate.col);
+  drawGate(ctx, gateOrigin.x, gateOrigin.y);
   for (const popup of popups || []) {
     ctx.fillStyle = popup.color;
     ctx.font = '700 30px Georgia, serif';
